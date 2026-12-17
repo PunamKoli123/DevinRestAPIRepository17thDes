@@ -1,6 +1,5 @@
 import os
 
-import pandas as pd
 import requests
 import streamlit as st
 
@@ -10,6 +9,9 @@ st.set_page_config(page_title="Employee Management", page_icon="👥", layout="w
 st.title("Employee Management")
 
 api_url = st.sidebar.text_input("API base URL", value=API_URL).rstrip("/")
+
+if st.session_state.get("flash"):
+    st.success(st.session_state.pop("flash"))
 
 
 def api(method: str, path: str, **kwargs) -> requests.Response | None:
@@ -33,6 +35,9 @@ def fetch_employees() -> list[dict]:
     return response.json() if response is not None else []
 
 
+employees = fetch_employees()
+options = {f"#{e['id']} — {e['name']}": e["id"] for e in employees}
+
 tab_list, tab_add, tab_update, tab_delete = st.tabs(
     ["Employees", "Add Employee", "Update Employee", "Delete Employee"]
 )
@@ -40,9 +45,8 @@ tab_list, tab_add, tab_update, tab_delete = st.tabs(
 with tab_list:
     if st.button("Refresh"):
         st.rerun()
-    employees = fetch_employees()
     if employees:
-        st.dataframe(pd.DataFrame(employees), use_container_width=True, hide_index=True)
+        st.dataframe(employees, use_container_width=True, hide_index=True)
     else:
         st.info("No employees yet.")
 
@@ -61,46 +65,67 @@ with tab_add:
             }
             response = api("POST", "/employees", json=payload)
             if response is not None:
-                st.success(f"Employee created with ID {response.json()['id']}")
-
-employees = fetch_employees()
-options = {f"#{e['id']} — {e['name']}": e["id"] for e in employees}
+                st.session_state["flash"] = (
+                    f"Employee created with ID {response.json()['id']}"
+                )
+                st.rerun()
 
 with tab_update:
     if not options:
         st.info("No employees to update.")
     else:
         selected = st.selectbox("Select employee", options.keys(), key="update_select")
-        employee_id = options[selected]
-        current = next(e for e in employees if e["id"] == employee_id)
-        with st.form("update_employee"):
-            name = st.text_input("Name", value=current["name"])
-            email = st.text_input("Email", value=current["email"])
-            department = st.text_input("Department", value=current["department"])
-            salary = st.number_input(
-                "Salary", min_value=0.01, step=1000.0, format="%.2f",
-                value=float(current["salary"]),
-            )
-            if st.form_submit_button("Update Employee"):
-                payload = {
-                    "name": name,
-                    "email": email,
-                    "department": department,
-                    "salary": salary,
-                }
-                response = api("PUT", f"/employees/{employee_id}", json=payload)
-                if response is not None:
-                    st.success(f"Employee {employee_id} updated")
-                    st.rerun()
+        employee_id = options.get(selected)
+        if employee_id is None:
+            st.warning("Selected employee no longer exists.")
+        else:
+            current = next(e for e in employees if e["id"] == employee_id)
+            with st.form(f"update_employee_{employee_id}"):
+                name = st.text_input(
+                    "Name", value=current["name"], key=f"update_name_{employee_id}"
+                )
+                email = st.text_input(
+                    "Email", value=current["email"], key=f"update_email_{employee_id}"
+                )
+                department = st.text_input(
+                    "Department",
+                    value=current["department"],
+                    key=f"update_department_{employee_id}",
+                )
+                salary = st.number_input(
+                    "Salary",
+                    min_value=0.01,
+                    step=1000.0,
+                    format="%.2f",
+                    value=float(current["salary"]),
+                    key=f"update_salary_{employee_id}",
+                )
+                if st.form_submit_button("Update Employee"):
+                    payload = {
+                        "name": name,
+                        "email": email,
+                        "department": department,
+                        "salary": salary,
+                    }
+                    response = api("PUT", f"/employees/{employee_id}", json=payload)
+                    if response is not None:
+                        st.session_state["flash"] = f"Employee {employee_id} updated"
+                        st.rerun()
 
 with tab_delete:
     if not options:
         st.info("No employees to delete.")
     else:
         selected = st.selectbox("Select employee", options.keys(), key="delete_select")
-        employee_id = options[selected]
-        if st.button("Delete Employee", type="primary"):
-            response = api("DELETE", f"/employees/{employee_id}")
-            if response is not None:
-                st.success(f"Employee {employee_id} deleted")
-                st.rerun()
+        employee_id = options.get(selected)
+        if employee_id is None:
+            st.warning("Selected employee no longer exists.")
+        else:
+            confirm = st.checkbox(
+                "Confirm deletion", key=f"confirm_delete_{employee_id}"
+            )
+            if st.button("Delete Employee", type="primary", disabled=not confirm):
+                response = api("DELETE", f"/employees/{employee_id}")
+                if response is not None:
+                    st.session_state["flash"] = f"Employee {employee_id} deleted"
+                    st.rerun()
