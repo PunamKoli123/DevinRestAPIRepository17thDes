@@ -3,3 +3,5 @@ uvicorn
 pydantic[email]
 pytest
 httpx
+streamlit
+requests
